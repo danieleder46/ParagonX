@@ -1,0 +1,441 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="theme-color" content="#111418">
+<title>Laufband-Fernbedienung</title>
+<style>
+  :root {
+    --bg: #111418; --panel: #1b2027; --line: #2a313b; --text: #eef1f5; --dim: #8b95a3;
+    --accent: #3d8bfd; --ok: #2fbf71; --warn: #e5a50a; --bad: #e5484d;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
+    font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  body { display: flex; flex-direction: column; max-width: 520px; margin: 0 auto; padding: 12px 14px 20px;
+    user-select: none; -webkit-user-select: none; }
+
+  header { display: flex; align-items: center; gap: 10px; }
+  #dot { width: 12px; height: 12px; border-radius: 50%; background: var(--bad); flex: none; }
+  #dot.connecting { background: var(--warn); }
+  #dot.ok { background: var(--ok); }
+  #status { flex: 1; color: var(--dim); font-size: 15px; }
+  #connect { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px;
+    font-size: 16px; font-weight: 600; }
+  #connect.disconnect { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
+
+  .speed { text-align: center; margin: 18px 0 4px; }
+  #speed { font-size: 96px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  .speed .unit { font-size: 22px; color: var(--dim); margin-left: 4px; }
+  #target { color: var(--dim); font-size: 17px; min-height: 24px; margin-top: 6px; }
+  #target b { color: var(--accent); }
+
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 14px 0; }
+  .stat { background: var(--panel); border-radius: 10px; padding: 8px; text-align: center; }
+  .stat .v { font-size: 22px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .stat .l { font-size: 12px; color: var(--dim); }
+
+  .quick { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+  .pm { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; flex: 1; min-height: 150px; }
+  button.ctl { border: 1px solid var(--line); background: var(--panel); color: var(--text); border-radius: 14px;
+    font-weight: 700; touch-action: manipulation; }
+  button.ctl:active, button.ctl.held { background: var(--accent); border-color: var(--accent); }
+  button.ctl:disabled { opacity: .35; }
+  .quick button { font-size: 28px; padding: 20px 0; }
+  .quick button small { display: block; font-size: 12px; font-weight: 400; color: var(--dim); }
+  .pm button { font-size: 64px; }
+
+  #msg { min-height: 22px; text-align: center; color: var(--warn); margin: 10px 0 0; font-size: 15px; }
+
+  details { margin-top: 14px; color: var(--dim); font-size: 14px; }
+  summary { cursor: pointer; padding: 4px 0; }
+  .settings { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; margin: 8px 0; }
+  .settings label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; }
+  .settings input { width: 100%; background: var(--panel); color: var(--text); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px; font-size: 16px; }
+  #log { background: #0b0d10; border-radius: 8px; padding: 8px; max-height: 180px; overflow: auto;
+    font: 12px/1.35 ui-monospace, Consolas, monospace; white-space: pre-wrap; user-select: text; -webkit-user-select: text; }
+  #nobt { display: none; background: #3a1d1f; color: #ffd7d9; border-radius: 10px; padding: 12px; margin-top: 12px; }
+</style>
+</head>
+<body>
+
+<header>
+  <div id="dot"></div>
+  <div id="status">Nicht verbunden</div>
+  <button id="connect">Verbinden</button>
+</header>
+
+<div id="nobt">Dieser Browser kann kein Web Bluetooth. Bitte die Seite in <b>Chrome auf Android</b> öffnen
+  (über eine <b>https://</b>-Adresse). iPhone/Safari geht nicht.</div>
+
+<div class="speed">
+  <span id="speed">–,–</span><span class="unit">km/h</span>
+  <div id="target"></div>
+</div>
+
+<div class="stats">
+  <div class="stat"><div class="v" id="dist">–</div><div class="l">Distanz</div></div>
+  <div class="stat"><div class="v" id="incl">–</div><div class="l">Steigung</div></div>
+  <div class="stat"><div class="v" id="time">–</div><div class="l">Zeit</div></div>
+</div>
+
+<div class="quick">
+  <button class="ctl" data-quick="0"></button>
+  <button class="ctl" data-quick="1"></button>
+  <button class="ctl" data-quick="2"></button>
+</div>
+<div class="pm">
+  <button class="ctl" id="minus">−</button>
+  <button class="ctl" id="plus">+</button>
+</div>
+
+<div id="msg"></div>
+
+<details>
+  <summary>Einstellungen &amp; Log</summary>
+  <div class="settings">
+    <label>Taste 1 (km/h)<input type="number" step="0.5" min="1" max="25" data-set="q0"></label>
+    <label>Taste 2 (km/h)<input type="number" step="0.5" min="1" max="25" data-set="q1"></label>
+    <label>Taste 3 (km/h)<input type="number" step="0.5" min="1" max="25" data-set="q2"></label>
+    <label>Schritt + / −<input type="number" step="0.1" min="0.1" max="2" data-set="step"></label>
+    <label>Höchstwert<input type="number" step="0.5" min="1" max="25" data-set="max"></label>
+  </div>
+  <div id="log"></div>
+</details>
+
+<script>
+'use strict';
+
+// ======================= Einstellungen =======================
+const DEFAULTS = { q0: 5, q1: 10, q2: 15, step: 0.5, max: 20 };
+const NAME_PREFIX     = 'PARAGON';  // Laufband per Namensanfang ODER FTMS-Service erkennen
+const DATA_TIMEOUT_MS = 3000;       // so lange keine Laufbanddaten -> Tasten gesperrt
+const REPEAT_DELAY_MS = 500;        // + / - gedrückt halten: ab dann wiederholen ...
+const REPEAT_EVERY_MS = 300;        // ... in diesem Abstand
+const ADOPT_QUIET_MS  = 3000;       // so lange nach eigenem Befehl keine Übernahme der Band-Geschwindigkeit
+const ADOPT_STEADY_MS = 2000;       // Band-Geschwindigkeit muss so lange konstant sein, um übernommen zu werden
+
+const FTMS          = 0x1826;
+const FEATURE       = 0x2acc;
+const TREADMILL     = 0x2acd;
+const TRAINING      = 0x2ad3;
+const SPEED_RANGE   = 0x2ad4;
+const CONTROL_POINT = 0x2ad9;
+const STATUS        = 0x2ada;
+
+// ======================= Zustand =======================
+function loadSettings() {
+  try { return JSON.parse(localStorage.getItem('lb-settings') || '{}'); } catch (e) { return {}; }
+}
+function saveSettings() {
+  try { localStorage.setItem('lb-settings', JSON.stringify(settings)); } catch (e) { /* ohne Speicher: gilt nur bis zum Neuladen */ }
+}
+const settings = Object.assign({}, DEFAULTS, loadSettings());
+const st = {
+  device: null, cp: null, online: false, wantConnected: false,
+  live: 0, lastData: 0, lastLiveChange: 0,       // live: 0,01 km/h
+  target: 0, targetValid: false, lastCmd: 0,
+  minSpeed: 100, maxSpeed: 1600,
+  sending: false, pending: null,
+};
+const demo = new URLSearchParams(location.search).has('demo');
+
+const $ = (id) => document.getElementById(id);
+const fmtKmh = (raw) => (raw / 100).toFixed(1).replace('.', ',');
+
+function log(text) {
+  const t = new Date().toLocaleTimeString('de-DE');
+  const el = $('log');
+  el.textContent = (t + '  ' + text + '\n' + el.textContent).slice(0, 6000);
+  console.log(text);
+}
+let msgTimer = 0;
+function msg(text) {
+  $('msg').textContent = text;
+  clearTimeout(msgTimer);
+  if (text) msgTimer = setTimeout(() => ($('msg').textContent = ''), 3000);
+}
+function setStatus(text, cls) {
+  $('status').textContent = text;
+  $('dot').className = cls || '';
+}
+
+// ======================= Laufband-Nachrichten =======================
+// Treadmill Data (0x2ACD): 16 Bit Flags, dann die Felder in fester Reihenfolge.
+function parseTreadmill(dv) {
+  if (dv.byteLength < 4) return;
+  const f = dv.getUint16(0, true);
+  let i = 2;
+  const out = {};
+  if (!(f & 0x0001)) { out.speed = dv.getUint16(i, true); i += 2; }   // Bit 0 invertiert!
+  if (f & 0x0002) i += 2;                                              // Durchschnittsgeschwindigkeit
+  if (f & 0x0004) { out.dist = dv.getUint16(i, true) | (dv.getUint8(i + 2) << 16); i += 3; }
+  if (f & 0x0008) { out.incl = dv.getInt16(i, true) / 10; i += 4; }    // Steigung + Rampenwinkel
+  if (f & 0x0010) i += 4;                                              // Höhenmeter
+  if (f & 0x0020) i += 1;                                              // Pace momentan
+  if (f & 0x0040) i += 1;                                              // Pace Durchschnitt
+  if (f & 0x0080) i += 5;                                              // Energie
+  if (f & 0x0100) i += 1;                                              // Puls
+  if (f & 0x0200) i += 1;                                              // MET
+  if (f & 0x0400 && i + 2 <= dv.byteLength) { out.time = dv.getUint16(i, true); i += 2; }
+  onData(out);
+}
+
+function onData(d) {
+  const now = Date.now();
+  st.lastData = now;
+  if (d.speed !== undefined) {
+    if (d.speed !== st.live) { st.live = d.speed; st.lastLiveChange = now; }
+    $('speed').textContent = fmtKmh(d.speed);
+  }
+  if (d.dist !== undefined) $('dist').textContent = d.dist >= 1000 ? (d.dist / 1000).toFixed(2).replace('.', ',') + ' km' : d.dist + ' m';
+  if (d.incl !== undefined) $('incl').textContent = d.incl.toFixed(1).replace('.', ',') + ' %';
+  if (d.time !== undefined) $('time').textContent = Math.floor(d.time / 60) + ':' + String(d.time % 60).padStart(2, '0');
+}
+
+function parseStatus(dv) {
+  if (dv.byteLength >= 3 && dv.getUint8(0) === 0x05) {   // Target Speed Changed (auch bei Tasten am Laufband)
+    st.target = dv.getUint16(1, true); st.targetValid = true;
+    log('Laufband meldet Ziel: ' + fmtKmh(st.target) + ' km/h');
+  }
+}
+
+const RESULT = { 1: 'OK', 2: 'nicht unterstützt', 3: 'ungültiger Wert', 4: 'fehlgeschlagen', 5: 'keine Kontrolle' };
+function parseControlResponse(dv) {
+  if (dv.byteLength < 3 || dv.getUint8(0) !== 0x80) return;
+  const op = dv.getUint8(1), res = dv.getUint8(2);
+  log('Antwort auf Befehl 0x' + op.toString(16).padStart(2, '0') + ': ' + (RESULT[res] || res));
+  if (res === 5) {                                       // Kontrolle verloren -> neu anfordern, Ziel erneut senden
+    requestControl().then(() => st.targetValid && queueTarget(st.target));
+  } else if (op === 0x02 && res !== 1) {
+    msg('Laufband hat abgelehnt: ' + (RESULT[res] || res));
+  }
+}
+
+// ======================= Befehle senden =======================
+// Web Bluetooth erlaubt nur einen GATT-Vorgang gleichzeitig -> Befehle nacheinander,
+// bei schnellen Klicks wird nur der neueste Zielwert gesendet.
+async function writeCP(bytes) {
+  if (!st.cp) throw new Error('nicht verbunden');
+  await st.cp.writeValueWithResponse(new Uint8Array(bytes));
+}
+async function requestControl() {
+  try { await writeCP([0x00]); log('Request Control gesendet'); }
+  catch (e) { log('Request Control FEHLER: ' + e.message); }
+}
+function queueTarget(s) {
+  st.pending = s;
+  if (!st.sending) pump();
+}
+async function pump() {
+  st.sending = true;
+  while (st.pending !== null) {
+    const s = st.pending; st.pending = null;
+    try { await writeCP([0x02, s & 0xff, s >> 8]); log('Setze ' + fmtKmh(s) + ' km/h'); }
+    catch (e) { log('Senden FEHLER: ' + e.message); msg('Senden fehlgeschlagen'); }
+  }
+  st.sending = false;
+}
+
+// ======================= Verbinden =======================
+async function connect() {
+  if (demo) return startDemo();
+  if (!navigator.bluetooth) { $('nobt').style.display = 'block'; return; }
+  try {
+    st.device = await navigator.bluetooth.requestDevice({
+      filters: [{ services: [FTMS] }, { namePrefix: NAME_PREFIX }],
+      optionalServices: [FTMS],
+    });
+  } catch (e) { log('Auswahl abgebrochen: ' + e.message); return; }
+  st.device.addEventListener('gattserverdisconnected', onDisconnected);
+  st.wantConnected = true;
+  await setup();
+}
+
+async function setup() {
+  setStatus('Verbinde mit ' + (st.device.name || 'Laufband') + ' …', 'connecting');
+  updateButtons();
+  try {
+    const server = await st.device.gatt.connect();
+    const svc = await server.getPrimaryService(FTMS);
+
+    // Anmeldung wie eine Trainings-App (sonst schickt das Paragon X leere Daten):
+    // 1. Feature lesen, 2. Status abonnieren, 3. Control Point + Request Control, 4. erst dann Daten
+    try { await (await svc.getCharacteristic(FEATURE)).readValue(); } catch (e) { log('Feature: ' + e.message); }
+
+    try {
+      const r = await (await svc.getCharacteristic(SPEED_RANGE)).readValue();
+      if (r.byteLength >= 4) { st.minSpeed = r.getUint16(0, true); st.maxSpeed = r.getUint16(2, true); }
+    } catch (e) { log('Geschwindigkeitsbereich: ' + e.message); }
+    log('Bereich laut Laufband: ' + fmtKmh(st.minSpeed) + ' – ' + fmtKmh(st.maxSpeed) + ' km/h');
+
+    for (const [uuid, fn] of [[STATUS, parseStatus], [TRAINING, null]]) {
+      try {
+        const c = await svc.getCharacteristic(uuid);
+        if (fn) c.addEventListener('characteristicvaluechanged', (ev) => fn(ev.target.value));
+        await c.startNotifications();
+      } catch (e) { log('Abo 0x' + uuid.toString(16) + ': ' + e.message); }
+    }
+
+    st.cp = await svc.getCharacteristic(CONTROL_POINT);
+    st.cp.addEventListener('characteristicvaluechanged', (ev) => parseControlResponse(ev.target.value));
+    await st.cp.startNotifications();
+    await requestControl();
+    await new Promise((r) => setTimeout(r, 300));
+
+    const data = await svc.getCharacteristic(TREADMILL);
+    data.addEventListener('characteristicvaluechanged', (ev) => parseTreadmill(ev.target.value));
+    await data.startNotifications();
+
+    st.online = true; st.targetValid = false; st.pending = null;
+    setStatus('Verbunden: ' + (st.device.name || 'Laufband'), 'ok');
+    log('Laufband verbunden – Tasten aktiv');
+    keepAwake();
+  } catch (e) {
+    log('Verbindung fehlgeschlagen: ' + e.message);
+    setStatus('Verbindung fehlgeschlagen', '');
+    msg('Ist noch ein anderes Gerät (ESP32, App) mit dem Laufband verbunden?');
+    st.cp = null;
+    if (st.device.gatt.connected) st.device.gatt.disconnect();
+  }
+  updateButtons();
+}
+
+let retries = 0;
+function onDisconnected() {
+  st.online = false; st.cp = null;
+  log('Laufband getrennt');
+  updateButtons();
+  if (!st.wantConnected) { setStatus('Nicht verbunden', ''); return; }
+  if (retries >= 5) { setStatus('Getrennt – bitte neu verbinden', ''); retries = 0; st.wantConnected = false; updateButtons(); return; }
+  retries++;
+  setStatus('Getrennt – neuer Versuch ' + retries + '/5 …', 'connecting');
+  setTimeout(() => st.wantConnected && setup().then(() => { if (st.online) retries = 0; }), 2000);
+}
+
+function disconnect() {
+  st.wantConnected = false;
+  if (demo) { st.online = false; clearInterval(demoTimer); setStatus('Nicht verbunden', ''); updateButtons(); return; }
+  if (st.device && st.device.gatt.connected) st.device.gatt.disconnect();
+  else onDisconnected();
+}
+
+// ======================= Tasten =======================
+const toRaw = (kmh) => Math.round(kmh * 100);
+function clamp(s) {
+  const max = Math.min(st.maxSpeed, toRaw(settings.max));
+  return Math.max(st.minSpeed, Math.min(max, s));
+}
+function canSend() {
+  if (!st.online) { msg('Nicht mit dem Laufband verbunden'); return false; }
+  if (Date.now() - st.lastData > DATA_TIMEOUT_MS) { msg('Keine Daten vom Laufband – Workout gestartet?'); return false; }
+  if (st.live === 0) { msg('Band steht – bitte am Laufband starten'); return false; }
+  return true;
+}
+function setTarget(s) {
+  st.target = s; st.targetValid = true; st.lastCmd = Date.now();
+  queueTarget(s);
+  renderTarget();
+}
+function quick(i) {
+  if (canSend()) setTarget(clamp(toRaw(settings['q' + i])));
+}
+function stepBy(dir) {
+  if (!canSend()) return;
+  const step = Math.max(1, toRaw(settings.step));
+  const b = st.targetValid ? st.target : st.live;
+  // Raster: 10,3 -> + 10,5 / - 10,0 ;  10,0 -> + 10,5 / - 9,5
+  const next = dir > 0 ? Math.floor(b / step) * step + step : Math.ceil(b / step) * step - step;
+  setTarget(clamp(next));
+}
+
+// Ändert jemand die Geschwindigkeit am Laufband selbst, wird sie als neuer Ausgangswert übernommen.
+function adoptLive() {
+  const now = Date.now();
+  if (!st.online || now - st.lastCmd < ADOPT_QUIET_MS || st.pending !== null) return;
+  if (now - st.lastLiveChange < ADOPT_STEADY_MS || now - st.lastData > DATA_TIMEOUT_MS) return;
+  if (!st.targetValid || Math.abs(st.live - st.target) >= 10) { st.target = st.live; st.targetValid = true; }
+}
+
+function renderTarget() {
+  const show = st.online && st.targetValid && Math.abs(st.target - st.live) >= 5;
+  $('target').innerHTML = show ? 'Ziel: <b>' + fmtKmh(st.target) + ' km/h</b>' : '';
+}
+
+function updateButtons() {
+  const b = $('connect');
+  const busy = st.wantConnected || st.online;
+  b.textContent = busy ? 'Trennen' : 'Verbinden';
+  b.className = busy ? 'disconnect' : '';
+  document.querySelectorAll('button.ctl').forEach((x) => (x.disabled = !st.online));
+  document.querySelectorAll('[data-quick]').forEach((x) => {
+    x.innerHTML = String(settings['q' + x.dataset.quick]).replace('.', ',') + '<small>km/h</small>';
+  });
+  if (!st.online) { $('speed').textContent = '–,–'; renderTarget(); }
+}
+
+// + / − gedrückt halten wiederholt
+function holdRepeat(el, fn) {
+  let t1 = 0, t2 = 0;
+  const stop = () => { clearTimeout(t1); clearInterval(t2); el.classList.remove('held'); };
+  el.addEventListener('pointerdown', (e) => {
+    e.preventDefault();
+    if (el.disabled) return;
+    el.classList.add('held');
+    fn();
+    t1 = setTimeout(() => (t2 = setInterval(fn, REPEAT_EVERY_MS)), REPEAT_DELAY_MS);
+  });
+  ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => el.addEventListener(ev, stop));
+  el.addEventListener('contextmenu', (e) => e.preventDefault());
+}
+
+// ======================= Bildschirm anlassen =======================
+let wakeLock = null;
+async function keepAwake() {
+  try { if ('wakeLock' in navigator && !wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => (wakeLock = null)); } }
+  catch (e) { log('Bildschirm anlassen nicht möglich: ' + e.message); }
+}
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && st.online) keepAwake(); });
+
+// ======================= Demo (ohne Laufband, Adresse mit ?demo) =======================
+let demoTimer = 0;
+function startDemo() {
+  st.wantConnected = true; st.online = true; st.live = 800; st.lastLiveChange = Date.now(); st.targetValid = false;
+  st.cp = { writeValueWithResponse: async (b) => {
+    await new Promise((r) => setTimeout(r, 80));
+    if (b[0] === 0x02) { const s = b[1] | (b[2] << 8); setTimeout(() => { st.live = s; st.lastLiveChange = Date.now(); }, 600); }
+    parseControlResponse(new DataView(new Uint8Array([0x80, b[0], 1]).buffer));
+  } };
+  let dist = 0, sec = 0;
+  clearInterval(demoTimer);
+  demoTimer = setInterval(() => { sec++; dist += st.live / 360; onData({ speed: st.live, dist: Math.round(dist), incl: 0, time: sec }); }, 1000);
+  onData({ speed: st.live, dist: 0, incl: 0, time: 0 });
+  setStatus('Demo (kein echtes Laufband)', 'ok');
+  log('Demo gestartet');
+  updateButtons();
+}
+
+// ======================= Start =======================
+$('connect').addEventListener('click', () => (st.wantConnected || st.online ? disconnect() : connect()));
+document.querySelectorAll('[data-quick]').forEach((b) => b.addEventListener('click', () => quick(+b.dataset.quick)));
+holdRepeat($('plus'), () => stepBy(+1));
+holdRepeat($('minus'), () => stepBy(-1));
+
+document.querySelectorAll('[data-set]').forEach((inp) => {
+  inp.value = settings[inp.dataset.set];
+  inp.addEventListener('change', () => {
+    const v = parseFloat(inp.value);
+    if (v > 0) settings[inp.dataset.set] = v; else inp.value = settings[inp.dataset.set];
+    saveSettings();
+    updateButtons();
+  });
+});
+
+if (!navigator.bluetooth && !demo) $('nobt').style.display = 'block';
+setInterval(() => { adoptLive(); renderTarget(); }, 500);
+updateButtons();
+</script>
+</body>
+</html>
