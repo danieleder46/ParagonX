@@ -26,7 +26,7 @@
   #connect.disconnect { background: var(--panel); color: var(--text); border: 1px solid var(--line); }
 
   .speed { text-align: center; margin: 18px 0 4px; }
-  #speed { font-size: 96px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
+  #pace { font-size: 96px; font-weight: 700; line-height: 1; font-variant-numeric: tabular-nums; }
   .speed .unit { font-size: 22px; color: var(--dim); margin-left: 4px; }
   #target { color: var(--dim); font-size: 17px; min-height: 24px; margin-top: 6px; }
   #target b { color: var(--accent); }
@@ -71,13 +71,13 @@
   (über eine <b>https://</b>-Adresse). iPhone/Safari geht nicht.</div>
 
 <div class="speed">
-  <span id="speed">–,–</span><span class="unit">km/h</span>
+  <span id="pace">–:––</span><span class="unit">min/km</span>
   <div id="target"></div>
 </div>
 
 <div class="stats">
   <div class="stat"><div class="v" id="dist">–</div><div class="l">Distanz</div></div>
-  <div class="stat"><div class="v" id="incl">–</div><div class="l">Steigung</div></div>
+  <div class="stat"><div class="v" id="speed">–</div><div class="l">km/h</div></div>
   <div class="stat"><div class="v" id="time">–</div><div class="l">Zeit</div></div>
 </div>
 
@@ -144,6 +144,12 @@ const demo = new URLSearchParams(location.search).has('demo');
 
 const $ = (id) => document.getElementById(id);
 const fmtKmh = (raw) => (raw / 100).toFixed(1).replace('.', ',');
+// Pace aus der Geschwindigkeit: 0,01 km/h -> min:ss pro km (Band steht -> "–")
+function fmtPace(raw) {
+  if (raw < 100) return '–';                       // unter 1 km/h nicht sinnvoll
+  const sec = Math.round(360000 / raw);            // 3600 s / (raw/100 km/h)
+  return Math.floor(sec / 60) + ':' + String(sec % 60).padStart(2, '0');
+}
 
 function log(text) {
   const t = new Date().toLocaleTimeString('de-DE');
@@ -189,9 +195,9 @@ function onData(d) {
   if (d.speed !== undefined) {
     if (d.speed !== st.live) { st.live = d.speed; st.lastLiveChange = now; }
     $('speed').textContent = fmtKmh(d.speed);
+    $('pace').textContent = fmtPace(d.speed);
   }
   if (d.dist !== undefined) $('dist').textContent = d.dist >= 1000 ? (d.dist / 1000).toFixed(2).replace('.', ',') + ' km' : d.dist + ' m';
-  if (d.incl !== undefined) $('incl').textContent = d.incl.toFixed(1).replace('.', ',') + ' %';
   if (d.time !== undefined) $('time').textContent = Math.floor(d.time / 60) + ':' + String(d.time % 60).padStart(2, '0');
 }
 
@@ -361,7 +367,7 @@ function adoptLive() {
 
 function renderTarget() {
   const show = st.online && st.targetValid && Math.abs(st.target - st.live) >= 5;
-  $('target').innerHTML = show ? 'Ziel: <b>' + fmtKmh(st.target) + ' km/h</b>' : '';
+  $('target').innerHTML = show ? 'Ziel: <b>' + fmtPace(st.target) + ' min/km</b> (' + fmtKmh(st.target) + ' km/h)' : '';
 }
 
 function updateButtons() {
@@ -373,7 +379,7 @@ function updateButtons() {
   document.querySelectorAll('[data-quick]').forEach((x) => {
     x.innerHTML = String(settings['q' + x.dataset.quick]).replace('.', ',') + '<small>km/h</small>';
   });
-  if (!st.online) { $('speed').textContent = '–,–'; renderTarget(); }
+  if (!st.online) { $('pace').textContent = '–:––'; $('speed').textContent = '–'; renderTarget(); }
 }
 
 // + / − gedrückt halten wiederholt
